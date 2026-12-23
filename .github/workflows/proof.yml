@@ -11,16 +11,25 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: stable, cache: false }
       - run: pip install -r requirements.txt && go install github.com/protomaps/go-pmtiles@v1.31.2
-      - run: |
+      - id: roads
+        uses: actions/cache/restore@v4
+        with: { path: out, key: west-roads-20261223 }
+      - if: steps.roads.outputs.cache-hit != 'true'
+        run: |
           for s in washington oregon california; do curl -fsSL --retry 3 -O "https://download.geofabrik.de/north-america/us/$s-latest.osm.pbf"; done
           ls -l *.pbf; df -h .
       - name: Build one road graph for three states
+        if: steps.roads.outputs.cache-hit != 'true'
         run: |
           mkdir -p out/tiles
           valhalla_build_config --mjolnir-tile-dir "$PWD/out/tiles" --mjolnir-tile-extract "$PWD/out/all.tar" --mjolnir-admin "$PWD/out/admins.sqlite" > out/valhalla.json
           valhalla_build_admins -c out/valhalla.json *.pbf > /dev/null 2>&1 || true
           time valhalla_build_tiles -c out/valhalla.json *.pbf > build.log 2>&1 || (tail -40 build.log; exit 1)
           rm -f *.pbf
+      - name: Keep the road files for reruns
+        if: steps.roads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: out, key: west-roads-20261223 }
       - name: Join areas and drive
         run: |
           set -o pipefail

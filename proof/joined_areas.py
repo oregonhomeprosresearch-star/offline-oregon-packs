@@ -36,9 +36,9 @@ def cut(name, dest):
 def trip(folder, stops, mode="auto"):
     code = """
 import json,sys,time,resource
-from valhalla import Actor,get_config
+from valhalla import Actor
 folder,stops,mode=json.loads(sys.argv[1])
-c=get_config(tile_dir=folder,verbose=False); c['mjolnir'].pop('tile_extract',None); c['mjolnir']['max_cache_size']=120000000; c['mjolnir']['use_lru_mem_cache']=True
+c=json.load(open(sys.argv[2])); c['mjolnir'].pop('tile_extract',None); c['mjolnir']['tile_dir']=folder; c['mjolnir'].pop('logging',None); c['mjolnir']['max_cache_size']=120000000; c['mjolnir']['use_lru_mem_cache']=True
 a=Actor(c); base=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 t=time.time()
 r=a.route(json.dumps({'locations':[{'lat':x,'lon':y} for x,y in stops],'costing':mode,'units':'miles','format':'osrm','voice_instructions':True,'banner_instructions':True}))
@@ -46,7 +46,7 @@ first=time.time()-t; r=json.loads(r) if isinstance(r,str) else r
 q=r['routes'][0]
 print(json.dumps({'miles':q['distance']/1609.344,'hours':q['duration']/3600,'seconds':first,'peak_mb':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,'steps':sum(len(l['steps']) for l in q['legs']),'spoken':sum(len(s.get('voiceInstructions',[])) for l in q['legs'] for s in l['steps'])}))
 """
-    p = subprocess.run([sys.executable, "-c", code, json.dumps([str(folder), stops, mode])], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, "-c", code, json.dumps([str(folder), stops, mode]), str(ROOT / 'valhalla.json')], capture_output=True, text=True)
     return json.loads(p.stdout.splitlines()[-1]) if p.returncode == 0 else {"error": p.stderr.strip().splitlines()[-1][:200]}
 
 
