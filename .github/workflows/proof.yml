@@ -1,46 +1,26 @@
-name: Proof - West Coast joined areas
+name: Proof - West Coast sizes
 on: { push: { branches: [proof-west-coast] } }
 jobs:
-  proof:
+  sizes:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.13" }
       - uses: actions/setup-go@v5
         with: { go-version: stable, cache: false }
-      - run: pip install -r requirements.txt && go install github.com/protomaps/go-pmtiles@v1.31.2
-      - id: roads
-        uses: actions/cache/restore@v4
-        with: { path: out, key: west-roads-20261223 }
-      - if: steps.roads.outputs.cache-hit != 'true'
-        run: |
-          for s in washington oregon california; do curl -fsSL --retry 3 -O "https://download.geofabrik.de/north-america/us/$s-latest.osm.pbf"; done
-          ls -l *.pbf; df -h .
-      - name: Build one road graph for three states
-        if: steps.roads.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p out/tiles
-          valhalla_build_config --mjolnir-tile-dir "$PWD/out/tiles" --mjolnir-tile-extract "$PWD/out/all.tar" --mjolnir-admin "$PWD/out/admins.sqlite" > out/valhalla.json
-          valhalla_build_admins -c out/valhalla.json *.pbf > /dev/null 2>&1 || true
-          time valhalla_build_tiles -c out/valhalla.json *.pbf > build.log 2>&1 || (tail -40 build.log; exit 1)
-          rm -f *.pbf
-      - name: Keep the road files for reruns
-        if: steps.roads.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with: { path: out, key: west-roads-20261223 }
-      - name: Join areas and drive
-        run: |
-          set -o pipefail
-          python -u proof/export_trip.py | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Map picture sizes
-        if: always()
+      - run: go install github.com/protomaps/go-pmtiles@v1.31.2
+      - name: Map drawing sizes
         run: |
           for d in 0 1 2 3 4 5; do u="https://build.protomaps.com/$(date -u -d "-$d days" +%Y%m%d).pmtiles"; curl -sfI "$u" >/dev/null && break; done
-          while IFS='|' read -r n box z; do echo "== $n"; go-pmtiles extract "$u" /tmp/x.pmtiles --bbox="$box" --maxzoom="$z" --dry-run 2>&1 | tail -4; done <<'L'
-          West Coast overview z0-9|-125,32.3,-114,49.1|9
-          Seattle|-123.3,46.9,-121.3,49.05|15
-          Los Angeles|-119.3,33.3,-116.6,34.9|15
-          Whole West Coast|-125,32.3,-114,49.1|15
-          L
+          W=-125,32.3,-114,49.1
+          for z in 10 11 12 13; do echo "== Whole coast z0-$z"; go-pmtiles extract "$u" /tmp/x.pmtiles --bbox=$W --maxzoom=$z --dry-run 2>&1 | tail -3; done
+          for z in 13 14 15; do echo "== Eugene to LA trip z0-$z"; go-pmtiles extract "$u" /tmp/x.pmtiles --region=proof/trip_area.geojson --maxzoom=$z --dry-run 2>&1 | tail -3; done
+      - name: Partial download from a release
+        run: |
+          u="https://github.com/oregonhomeprosresearch-star/offline-oregon-packs/releases/download/packs-20261223-1/roads-oregon.tar"
+          curl -sSL -r 100000000-100000999 -o r.bin -w 'range status %{http_code}, bytes %{size_download}\n' "$u"
+      - uses: actions/cache/restore@v4
+        with: { path: out, key: west-roads-20261223 }
+      - name: Street square counts
+        run: |
+          find out/tiles/2 -name '*.gph' -printf '%s\n' | sort -n | awk '{a[NR]=$1;s+=$1} END{print NR" street squares, total "s", median "a[int(NR/2)]", largest "a[NR]}'
