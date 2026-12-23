@@ -1,0 +1,37 @@
+name: Proof - West Coast joined areas
+on: { push: { branches: [proof-west-coast] } }
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - run: pip install -r requirements.txt && go install github.com/protomaps/go-pmtiles@v1.31.2
+      - run: |
+          for s in washington oregon california; do curl -fsSL --retry 3 -O "https://download.geofabrik.de/north-america/us/$s-latest.osm.pbf"; done
+          ls -l *.pbf; df -h .
+      - name: Build one road graph for three states
+        run: |
+          mkdir -p out/tiles
+          valhalla_build_config --mjolnir-tile-dir "$PWD/out/tiles" --mjolnir-tile-extract "$PWD/out/all.tar" --mjolnir-admin "$PWD/out/admins.sqlite" > out/valhalla.json
+          valhalla_build_admins -c out/valhalla.json *.pbf > /dev/null 2>&1 || true
+          time valhalla_build_tiles -c out/valhalla.json *.pbf > build.log 2>&1 || (tail -40 build.log; exit 1)
+          rm -f *.pbf
+      - name: Join areas and drive
+        run: |
+          set -o pipefail
+          python -u proof/joined_areas.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Map picture sizes
+        if: always()
+        run: |
+          for d in 0 1 2 3 4 5; do u="https://build.protomaps.com/$(date -u -d "-$d days" +%Y%m%d).pmtiles"; curl -sfI "$u" >/dev/null && break; done
+          while IFS='|' read -r n box z; do echo "== $n"; go-pmtiles extract "$u" /tmp/x.pmtiles --bbox="$box" --maxzoom="$z" --dry-run 2>&1 | tail -4; done <<'L'
+          West Coast overview z0-9|-125,32.3,-114,49.1|9
+          Seattle|-123.3,46.9,-121.3,49.05|15
+          Los Angeles|-119.3,33.3,-116.6,34.9|15
+          Whole West Coast|-125,32.3,-114,49.1|15
+          L
