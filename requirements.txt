@@ -1,0 +1,2 @@
+pyvalhalla==3.9.3
+pytest==9.1.1

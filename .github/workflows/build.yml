@@ -1,0 +1,46 @@
+name: Build map packs
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 3 * *"
+  push:
+    branches: ["**"]
+permissions:
+  contents: write
+concurrency:
+  group: packs-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - run: pip install -r requirements.txt
+      - run: go install github.com/protomaps/go-pmtiles@v1.31.2
+      - name: Test the manifest writer
+        run: python -m pytest -q tests/test_manifest.py
+      - name: Download Oregon
+        run: curl -fsSL --retry 3 -o oregon-latest.osm.pbf https://download.geofabrik.de/north-america/us/oregon-latest.osm.pbf
+      - name: Build the road files
+        run: ./build_roads.sh oregon-latest.osm.pbf out
+      - name: Build the map files
+        run: ./build_map.sh out
+      - name: Check ten routes and the size limit
+        run: ROADS_TAR=$PWD/out/roads-oregon.tar python -m pytest -q tests/test_routes.py
+      - name: Report sizes
+        run: ls -l out | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="packs-$(date -u +%Y%m%d)-${{ github.run_number }}"
+          base="https://github.com/${{ github.repository }}/releases/download/$tag"
+          python make_manifest.py --version "$(date -u +%Y-%m-%d)" --region willamette-valley --base-url "$base" \
+            out/roads-oregon.tar out/map-willamette-valley.pmtiles > out/manifest.json
+          gh release create "$tag" out/* --target "${{ github.sha }}" --title "$tag" \
+            --notes "Map data © OpenStreetMap contributors (ODbL)."
