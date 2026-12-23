@@ -33,7 +33,7 @@ jobs:
       - name: Join areas and drive
         run: |
           set -o pipefail
-          python -u proof/trip_corridor.py | tee -a "$GITHUB_STEP_SUMMARY"
+          python -u proof/export_trip.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Map picture sizes
         if: always()
         run: |
