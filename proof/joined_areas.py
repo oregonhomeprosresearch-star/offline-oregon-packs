@@ -38,7 +38,7 @@ def trip(folder, stops, mode="auto"):
 import json,sys,time,resource
 from valhalla import Actor,get_config
 folder,stops,mode=json.loads(sys.argv[1])
-c=get_config(tile_dir=folder,tile_extract='/nonexistent.tar',verbose=False); c['mjolnir'].pop('tile_extract',None); c['mjolnir']['max_cache_size']=120000000; c['mjolnir']['use_lru_mem_cache']=True
+c=get_config(tile_dir=folder,verbose=False); c['mjolnir'].pop('tile_extract',None); c['mjolnir']['max_cache_size']=120000000; c['mjolnir']['use_lru_mem_cache']=True
 a=Actor(c); base=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 t=time.time()
 r=a.route(json.dumps({'locations':[{'lat':x,'lon':y} for x,y in stops],'costing':mode,'units':'miles','format':'osrm','voice_instructions':True,'banner_instructions':True}))
