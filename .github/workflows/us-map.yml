@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [stage-1, main]
-    paths: [us_map_sizes.py, .github/workflows/us-map.yml]
+    paths: [us_map.py, .github/workflows/us-map.yml]
 permissions:
   contents: write
 concurrency:
@@ -33,7 +33,6 @@ jobs:
           done
           time go-pmtiles extract "$url" work/us.pmtiles --region=work/us.geojson --maxzoom=14 2>&1 | tr '\r' '\n' | tail -3
           ls -l work
-      - run: python us_map_sizes.py work/us.pmtiles
-      - run: python us_cut.py --map work/us.pmtiles --out out && ls -l out && df -h /
+      - run: python us_map.py work/us.pmtiles out && ls -l out && df -h /
       - uses: actions/upload-artifact@v4
         with: { name: us-drawings, path: out, compression-level: 0, retention-days: 5 }
