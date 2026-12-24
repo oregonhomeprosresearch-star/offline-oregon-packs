@@ -9,6 +9,7 @@ import io
 import json
 import re
 import sys
+import zipfile
 from pathlib import Path
 
 from shapely.geometry import box, shape
@@ -79,6 +80,14 @@ def main(work, out, west_towns):
         return order[hits[0]] if len(hits) else ""
     towns = [[n, lat, lon, people, state_at(lat, lon)] for n, lat, lon, people in (t[:4] for t in json.loads(west_towns.read_text()))]
     print(len(towns), "towns kept from the West Coast list,", sum(1 for t in towns if not t[4]), "outside the US or offshore")
+    # Head counts: 2024 estimates for cities, and the 2010 census for places that aren't cities.
+    people = {}
+    with zipfile.ZipFile(io.BytesIO(sd.get("https://www2.census.gov/geo/docs/maps-data/data/gazetteer/Gaz_places_national.zip"))) as z:
+        for r in csv.DictReader(io.StringIO(z.read(z.namelist()[0]).decode("latin-1")), delimiter="\t"):
+            people[r["GEOID"].strip()] = int(r["POP10"])
+    for r in csv.DictReader(io.StringIO(sd.get("https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/cities/totals/sub-est2024.csv").decode("latin-1"))):
+        if r["SUMLEV"] in ("162", "170", "172") and r["PLACE"] != "00000":
+            people[r["STATE"] + r["PLACE"]] = int(r["POPESTIMATE2024"])
     for fips, st in sorted(by_fips.items()):
         if st in ("CA", "OR", "WA"):
             continue
@@ -86,10 +95,6 @@ def main(work, out, west_towns):
         for r in csv.DictReader(io.StringIO(sd.get(f"https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_gaz_place_{fips}.txt").decode("utf-8")), delimiter="\t"):
             r = {k.strip(): (v or "").strip() for k, v in r.items() if k}
             spots[r["GEOID"]] = (r["NAME"], float(r["INTPTLAT"]), float(r["INTPTLONG"]))
-        people = {}
-        if st != "VI":
-            for name, count, s, p in json.loads(sd.get(f"https://api.census.gov/data/2020/dec/pl?get=NAME,P1_001N&for=place:*&in=state:{fips}"))[1:]:
-                people[s + p] = int(count)
         for geoid, (name, lat, lon) in spots.items():
             plain = re.sub(r" (city and borough|consolidated government.*|metropolitan government.*|unified government.*|metro government.*|urban county|city|town|village|borough|CDP|municipality|comunidad|zona urbana)( \(balance\))?$", "", name)
             towns.append([plain, round(lat, 3), round(lon, 3), people.get(geoid, 0), st])
