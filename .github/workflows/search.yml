@@ -12,7 +12,7 @@ permissions:
   contents: write
 concurrency:
   group: search-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   lists:
     runs-on: ubuntu-latest
