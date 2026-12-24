@@ -1,0 +1,39 @@
+name: Get the national map drawings
+# By hand, or when a commit message says [usmap].
+on:
+  workflow_dispatch:
+  push:
+    branches: [stage-1, main]
+    paths: [us_map_sizes.py, .github/workflows/us-map.yml]
+permissions:
+  contents: write
+concurrency:
+  group: usmap-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  drawings:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[usmap]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - run: pip install -r requirements.txt && go install github.com/protomaps/go-pmtiles@v1.31.2
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift && df -h /
+      - name: Get the map
+        run: |
+          mkdir -p work out
+          curl -fsSL --retry 3 -o work/us.geojson https://download.geofabrik.de/north-america/us/us.geojson
+          for days in 0 1 2 3 4 5 6 7; do
+            try="https://build.protomaps.com/$(date -u -d "-$days days" +%Y%m%d).pmtiles"
+            if curl -sfI "$try" > /dev/null; then url=$try; break; fi
+          done
+          time go-pmtiles extract "$url" work/us.pmtiles --region=work/us.geojson --maxzoom=14 2>&1 | tr '\r' '\n' | tail -3
+          ls -l work
+      - run: python us_map_sizes.py work/us.pmtiles
+      - run: python us_cut.py --map work/us.pmtiles --out out && ls -l out && df -h /
+      - uses: actions/upload-artifact@v4
+        with: { name: us-drawings, path: out, compression-level: 0, retention-days: 5 }
