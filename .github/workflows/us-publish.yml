@@ -1,0 +1,37 @@
+name: Publish the national maps
+# Joins one roads run and one drawings run into a dated release, then points the fixed "us" release at it.
+# Starts by hand, or when a push changes us-runs.txt (the two run numbers: roads, then drawings).
+on:
+  workflow_dispatch:
+  push:
+    branches: [stage-1, main]
+    paths: [us-runs.txt]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: us-publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift && df -h / && pip install pmtiles
+      - name: Get the finished files
+        run: |
+          mkdir out; read -r roads drawings < us-runs.txt
+          gh run download "$roads" -n us-roads -D out && gh run download "$drawings" -n us-drawings -D out
+          ls -l out; df -h /
+      - name: List every square
+        run: |
+          day=$(date -u +%Y%m%d); tag="us-$day-${{ github.run_number }}"; echo "TAG=$tag" >> "$GITHUB_ENV"
+          python us_index.py out "$tag" "https://github.com/${{ github.repository }}/releases/download/$tag" | tee -a "$GITHUB_STEP_SUMMARY"
+      # --latest=false matters: version 0.2 of the app reads whatever release is "latest" and only knows the West Coast layout.
+      - run: |
+          gh release create "$TAG" out/*.bin out/overview.mbtiles out/index.json --latest=false --target main --title "United States $TAG" --notes "Map data © OpenStreetMap contributors (ODbL). Map drawings by Protomaps."
+          gh release view us > /dev/null 2>&1 || gh release create us --latest=false --target main --title "Newest national maps" --notes "index.json lists every map square in the newest national release. Map data © OpenStreetMap contributors (ODbL). Map drawings by Protomaps."
+          gh release upload us out/index.json --clobber
