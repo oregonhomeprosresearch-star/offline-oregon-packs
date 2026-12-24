@@ -31,8 +31,8 @@ jobs:
       - name: Get the roads
         run: |
           mkdir -p work/tiles out
-          curl -fsSL --retry 5 -o work/us.osm.pbf https://download.geofabrik.de/north-america/us-latest.osm.pbf
-          curl -fsSL --retry 5 -o work/pr.osm.pbf https://download.geofabrik.de/north-america/us/puerto-rico-latest.osm.pbf
+          curl -fsSL --retry 12 --retry-all-errors --retry-delay 60 -o work/us.osm.pbf https://download.geofabrik.de/north-america/us-latest.osm.pbf
+          curl -fsSL --retry 12 --retry-all-errors --retry-delay 60 -o work/pr.osm.pbf https://download.geofabrik.de/north-america/us/puerto-rico-latest.osm.pbf
           ls -l work
       - name: Build
         run: |
