@@ -6,7 +6,7 @@ on:
     - cron: "17 9 3 * *"
   push:
     branches: [stage-1, main]
-    paths-ignore: ["search_data.py", "tests/test_search*", ".github/workflows/search.yml", "docs/**", "*.md"]
+    paths: [squares.py, build_west.sh, areas.json, make_fixture.py, requirements.txt, tests/test_squares.py, tests/test_long_trips.py, .github/workflows/build.yml]
 permissions:
   contents: write
 concurrency:
