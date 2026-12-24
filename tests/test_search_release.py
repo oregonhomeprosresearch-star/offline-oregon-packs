@@ -17,7 +17,7 @@ def db():
 
 @pytest.mark.parametrize("address, town, lat, lon", [
     ("125 E 8th Ave", "Eugene", 44.0509, -123.0913), ("900 Court St NE", "Salem", 44.9387, -123.0301), ("600 4th Ave", "Seattle", 47.6040, -122.3300),
-    ("200 N Spring St", "Los Angeles", 34.0537, -118.2430), ("1021 O St", "Sacramento", 38.5757, -121.4954), ("100 N Riverside Ave", "Medford", 42.3269, -122.8716)])
+    ("200 N Spring St", "Los Angeles", 34.0537, -118.2430), ("1021 O St", "Sacramento", 38.5757, -121.4954), ("411 W 8th St", "Medford", 42.3243, -122.8773)])
 def test_public_buildings_land_close(db, address, town, lat, lon):
     spot = s.geocode(db, address, town)
     assert spot, address

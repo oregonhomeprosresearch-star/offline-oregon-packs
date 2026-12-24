@@ -473,6 +473,8 @@ def write_places(db, places):
     db.execute("create table places (id integer primary key, name text, kind text, address text, town text, state text, phone text, hours text, note text, source text, lat real, lon real)")
     db.execute("create virtual table places_find using fts5(name, town, content='')")
     for i, p in enumerate(sorted(places, key=lambda p: (p["kind"], p["lat"])), 1):
+        if p["kind"] == "hospital" and not p["note"]:
+            p["note"] = "Emergency room not confirmed"
         state = short.get(p["state"], p["state"])
         db.execute("insert into places values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                    (i, p["name"], p["kind"], p["address"], p["town"], state, p["phone"], p["hours"], p["note"], p["source"], round(p["lat"], 5), round(p["lon"], 5)))
