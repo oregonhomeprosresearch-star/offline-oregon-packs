@@ -1,8 +1,11 @@
 name: Publish the national maps
 # Joins one roads run and one drawings run into a dated release, then points the fixed "us" release at it.
-# Starts by hand, or when a push changes us-runs.txt (the two run numbers: roads, then drawings).
+# A push that changes us-runs.txt uses the two run numbers in it: roads, then drawings.
+# Monthly or by hand, it uses the newest finished run of each.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 9 5 * *"
   push:
     branches: [stage-1, main]
     paths: [us-runs.txt]
@@ -24,6 +27,9 @@ jobs:
       - name: Get the finished files
         run: |
           mkdir out; read -r roads drawings < us-runs.txt
+          if [ "${{ github.event_name }}" != push ]; then
+            roads=$(gh run list -w us.yml -s success -L 1 --json databaseId -q '.[0].databaseId'); drawings=$(gh run list -w us-map.yml -s success -L 1 --json databaseId -q '.[0].databaseId')
+          fi
           gh run download "$roads" -n us-roads -D out && gh run download "$drawings" -n us-drawings -D out
           ls -l out; df -h /
       - name: List every square
@@ -36,3 +42,5 @@ jobs:
           gh release create "$TAG" out/*.bin out/overview.mbtiles out/index.json --latest=false --target main --title "United States $TAG" --notes "Map data © OpenStreetMap contributors (ODbL). Map drawings by Protomaps."
           gh release view us > /dev/null 2>&1 || gh release create us --latest=false --target main --title "Newest national maps" --notes "index.json lists every map square in the newest national release. Map data © OpenStreetMap contributors (ODbL). Map drawings by Protomaps."
           gh release upload us out/index.json --clobber
+          # A phone may be halfway through last month's files, so the two newest releases stay.
+          gh release list -L 50 --json tagName,createdAt -q '[.[]|select(.tagName|startswith("us-"))]|sort_by(.createdAt)|reverse|.[2:][].tagName' | while read -r old; do gh release delete "$old" --cleanup-tag -y; done

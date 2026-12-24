@@ -1,7 +1,9 @@
 name: Build the whole United States
-# By hand, or when a commit message says [us]. Roads and drawings run side by side.
+# By hand, or when a commit message says [us]. Drawings come from us-map.yml, and us-publish.yml joins the two.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 9 3 * *"
   push:
     branches: [stage-1, main]
     paths: [us_cut.py, tests/test_us_roads.py, .github/workflows/us.yml]
@@ -30,44 +32,19 @@ jobs:
         run: |
           mkdir -p work/tiles out
           curl -fsSL --retry 5 -o work/us.osm.pbf https://download.geofabrik.de/north-america/us-latest.osm.pbf
+          curl -fsSL --retry 5 -o work/pr.osm.pbf https://download.geofabrik.de/north-america/us/puerto-rico-latest.osm.pbf
           ls -l work
       - name: Build
         run: |
           (while true; do echo "$(date +%T) disk $(df --output=avail -BG / | tail -1) free, memory $(free -m | awk '/Mem/{print $7}') MB free, swap $(free -m | awk '/Swap/{print $3}') MB used, $(tail -1 work/tiles.log 2>/dev/null | cut -c1-110)"; sleep 240; done) &
           watch=$!
           valhalla_build_config --mjolnir-tile-dir "$PWD/work/tiles" --mjolnir-admin "$PWD/work/admins.sqlite" > work/valhalla.json
-          time valhalla_build_admins -c work/valhalla.json work/us.osm.pbf > work/admins.log 2>&1 || { tail -40 work/admins.log; exit 1; }
+          time valhalla_build_admins -c work/valhalla.json work/us.osm.pbf work/pr.osm.pbf > work/admins.log 2>&1 || { tail -40 work/admins.log; exit 1; }
           ls -l work/admins.sqlite
-          time valhalla_build_tiles -c work/valhalla.json work/us.osm.pbf > work/tiles.log 2>&1 || { tail -60 work/tiles.log; df -h /; free -m; exit 1; }
+          time valhalla_build_tiles -c work/valhalla.json work/us.osm.pbf work/pr.osm.pbf > work/tiles.log 2>&1 || { tail -60 work/tiles.log; df -h /; free -m; exit 1; }
           kill $watch
           rm work/us.osm.pbf; du -sh work/tiles work/tiles/0 work/tiles/1 work/tiles/2; df -h /
       - run: FULL_TILES=work/tiles python -m pytest -q -s tests/test_us_roads.py
-      - run: python us_cut.py --tiles work/tiles --out out && ls -l out
+      - run: python us_cut.py work/tiles out && ls -l out
       - uses: actions/upload-artifact@v4
         with: { name: us-roads, path: out, compression-level: 0, retention-days: 5 }
-  drawings:
-    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[us]')
-    runs-on: ubuntu-latest
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.13" }
-      - uses: actions/setup-go@v5
-        with: { go-version: stable, cache: false }
-      - run: pip install -r requirements.txt && go install github.com/protomaps/go-pmtiles@v1.31.2
-      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift && df -h /
-      - name: Get the map
-        run: |
-          mkdir -p work out
-          curl -fsSL --retry 3 -o work/us.geojson https://download.geofabrik.de/north-america/us/us.geojson
-          head -c 300 work/us.geojson; python -c "import json;g=json.load(open('work/us.geojson'));print(g.get('type'),(g.get('geometry') or g['features'][0]['geometry'])['type'])"
-          for days in 0 1 2 3 4 5 6 7; do
-            try="https://build.protomaps.com/$(date -u -d "-$days days" +%Y%m%d).pmtiles"
-            if curl -sfI "$try" > /dev/null; then url=$try; break; fi
-          done
-          time go-pmtiles extract "$url" work/us.pmtiles --region=work/us.geojson --maxzoom=14 2>&1 | tr '\r' '\n' | tail -3
-          ls -l work
-      - run: python us_cut.py --map work/us.pmtiles --out out && ls -l out && df -h /
-      - uses: actions/upload-artifact@v4
-        with: { name: us-drawings, path: out, compression-level: 0, retention-days: 5 }
