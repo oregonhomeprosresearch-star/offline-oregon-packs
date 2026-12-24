@@ -1,4 +1,4 @@
-"""Builds one file the phone searches with no signal: street addresses, towns and useful places.
+"""Builds one file per state that the phone searches with no signal: street addresses, towns and useful places.
 
 Addresses come from the Census Bureau's address ranges, so a house number is placed along its block
 rather than on its exact roof. Places come from OpenStreetMap and US government lists. Parts of the
@@ -6,6 +6,7 @@ places step follow Harbor's pipeline (MIT License, Copyright (c) 2026 Harbor con
 """
 import argparse
 import csv
+import gzip
 import hashlib
 import io
 import json
@@ -21,7 +22,11 @@ import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
-STATES = {"06": "CA", "41": "OR", "53": "WA"}
+ALL = {"01": "AL", "02": "AK", "04": "AZ", "05": "AR", "06": "CA", "08": "CO", "09": "CT", "10": "DE", "11": "DC", "12": "FL", "13": "GA", "15": "HI", "16": "ID", "17": "IL",
+       "18": "IN", "19": "IA", "20": "KS", "21": "KY", "22": "LA", "23": "ME", "24": "MD", "25": "MA", "26": "MI", "27": "MN", "28": "MS", "29": "MO", "30": "MT", "31": "NE",
+       "32": "NV", "33": "NH", "34": "NJ", "35": "NM", "36": "NY", "37": "NC", "38": "ND", "39": "OH", "40": "OK", "41": "OR", "42": "PA", "44": "RI", "45": "SC", "46": "SD",
+       "47": "TN", "48": "TX", "49": "UT", "50": "VT", "51": "VA", "53": "WA", "54": "WV", "55": "WI", "56": "WY", "72": "PR", "78": "VI"}
+STATES = {}  # the one state being built, set in main
 TIGER = "https://www2.census.gov/geo/tiger/TIGER2025"
 AGENT = {"User-Agent": "offline-oregon-packs (github.com/oregonhomeprosresearch-star/offline-oregon-packs)"}
 
@@ -216,9 +221,9 @@ def read_streets(work, towns, shapes):
     from shapely import STRtree, points as make_points
     tree = STRtree(shapes)
     listing = get(f"{TIGER}/ADDRFEAT/").decode()
-    files = sorted(set(re.findall(r"tl_2025_(?:06|41|53)\d{3}_addrfeat\.zip", listing)))
-    if len(files) < 130:
-        raise SystemExit(f"Expected 133 county files, found {len(files)}")
+    files = sorted(set(re.findall(rf"tl_2025_(?:{'|'.join(STATES)})\d{{3}}_addrfeat\.zip", listing)))
+    if not files:
+        raise SystemExit("The Census has no address files for this state")
     rows = []
     zips = defaultdict(Counter)
     for name in files:
@@ -335,7 +340,7 @@ def osm_kind(tags):
 def osm_places(work):
     import osmium
     out = []
-    for state in ("california", "oregon", "washington"):
+    for state in STATES.values():
         source = work / f"{state}-places.osm.pbf"  # made by the workflow with osmium tags-filter
         for o in osmium.FileProcessor(str(source)).with_areas().with_filter(osmium.filter.KeyFilter("amenity", "shop", "office", "man_made")):
             tags = {t.k: t.v for t in o.tags}
@@ -417,24 +422,34 @@ def official_places(db, work):
             if not page["features"] or not page.get("exceededTransferLimit"):
                 break
 
+    with gzip.open(work / "nppes.csv.gz", "rt", encoding="utf-8") as f:  # made once for every state by filter_nppes
+        for state, kind, name, address, town, zipcode, phone in csv.reader(f):
+            if state in wanted:
+                add("nppes", kind, name, address, town, state, zipcode, phone)
+    errors.sort()
+    print(f"addresses not found: {dict(missed)}; {len(errors)} health centers checked against their official location"
+          + (f", half within {errors[len(errors) // 2]:.0f} m, 90% within {errors[len(errors) * 9 // 10]:.0f} m" if errors else ""))
+    return out
+
+
+def filter_nppes(work):
+    """The national list of health providers is about 1 GB zipped. This keeps community pharmacies and urgent care only."""
     month = re.search(r"NPPES_Data_Dissemination_\w+?_\d{4}(?:_V2)?\.zip", get("https://download.cms.gov/nppes/NPI_Files.html").decode())
-    big = fetch("https://download.cms.gov/nppes/" + month.group(0), work / "nppes.zip")
-    with zipfile.ZipFile(big) as z:
+    big, at, rows = fetch("https://download.cms.gov/nppes/" + month.group(0), work / "nppes.zip"), "Provider Business Practice Location Address ", 0
+    with zipfile.ZipFile(big) as z, gzip.open(work / "nppes.csv.gz", "wt", encoding="utf-8", newline="") as f:
+        out = csv.writer(f)
         sheet = next(n for n in z.namelist() if n.startswith("npidata_pfile") and "fileheader" not in n.lower())
         for r in csv.DictReader(io.TextIOWrapper(z.open(sheet), "utf-8", "replace")):
-            if r["Entity Type Code"] != "2" or r["NPI Deactivation Date"] or r["Provider Business Practice Location Address State Name"] not in wanted:
+            if r["Entity Type Code"] != "2" or r["NPI Deactivation Date"]:
                 continue
             code = next((r[f"Healthcare Provider Taxonomy Code_{i}"] for i in range(1, 16) if r[f"Healthcare Provider Primary Taxonomy Switch_{i}"] == "Y"), "")
-            kind = "pharmacy" if code == "3336C0003X" else "urgent" if code == "261QU0200X" else None  # community pharmacies and urgent care only
+            kind = "pharmacy" if code == "3336C0003X" else "urgent" if code == "261QU0200X" else None
             if kind:
-                at = "Provider Business Practice Location Address "
-                add("nppes", kind, r["Provider Other Organization Name"] or r["Provider Organization Name (Legal Business Name)"], r["Provider First Line Business Practice Location Address"],
-                    r[at + "City Name"], r[at + "State Name"], r[at + "Postal Code"][:5], r[at + "Telephone Number"])
+                rows += 1
+                out.writerow([r[at + "State Name"], kind, r["Provider Other Organization Name"] or r["Provider Organization Name (Legal Business Name)"],
+                              r["Provider First Line Business Practice Location Address"], r[at + "City Name"], r[at + "Postal Code"][:5], r[at + "Telephone Number"]])
     big.unlink()
-    errors.sort()
-    print(f"addresses not found: {dict(missed)}; {len(errors)} health centers checked against their official location, "
-          f"half within {errors[len(errors) // 2]:.0f} m, 90% within {errors[len(errors) * 9 // 10]:.0f} m")
-    return out
+    print(f"{month.group(0)}: {rows} pharmacies and urgent care centers")
 
 
 def meters(lat1, lon1, lat2, lon2):
@@ -469,13 +484,12 @@ def merge(places):
 
 
 def write_places(db, places):
-    short = {"california": "CA", "oregon": "OR", "washington": "WA"}
     db.execute("create table places (id integer primary key, name text, kind text, address text, town text, state text, phone text, hours text, note text, source text, lat real, lon real)")
     db.execute("create virtual table places_find using fts5(name, town, content='')")
     for i, p in enumerate(sorted(places, key=lambda p: (p["kind"], p["lat"])), 1):
         if p["kind"] == "hospital" and not p["note"]:
             p["note"] = "Emergency room not confirmed"
-        state = short.get(p["state"], p["state"])
+        state = p["state"]
         db.execute("insert into places values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                    (i, p["name"], p["kind"], p["address"], p["town"], state, p["phone"], p["hours"], p["note"], p["source"], round(p["lat"], 5), round(p["lon"], 5)))
         db.execute("insert into places_find (rowid, name, town) values (?, ?, ?)", (i, key(f"{p['name']} {NAMES[p['kind']]}"), key(f"{p['town']} {state}")))
@@ -486,12 +500,16 @@ def main():
     args = argparse.ArgumentParser()
     args.add_argument("--work", type=Path, default=Path("work-search"))
     args.add_argument("--out", type=Path, default=Path("out-search"))
-    args.add_argument("--version", required=True)
-    args.add_argument("--base-url", required=True)
+    args.add_argument("--state", help="Two letters, or nppes to prepare the list every state shares")
+    args.add_argument("--version")
+    args.add_argument("--base-url")
     args = args.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     args.work.mkdir(parents=True, exist_ok=True)
-    path = args.out / f"search-{args.version}.sqlite"
+    if args.state == "nppes":
+        return filter_nppes(args.work)
+    STATES.update({fips: state for fips, state in ALL.items() if state == args.state})
+    path = args.out / f"{args.state}-{args.version}.sqlite"
     path.unlink(missing_ok=True)
     db = sqlite3.connect(path)
     db.execute("pragma journal_mode = off")
@@ -517,7 +535,7 @@ def main():
     with path.open("rb") as f:
         while chunk := f.read(1 << 22):
             digest.update(chunk)
-    (args.out / "search.json").write_text(json.dumps(dict(version=args.version, file=dict(
+    (args.out / f"{args.state}.json").write_text(json.dumps(dict(version=args.version, file=dict(
         name=path.name, bytes=path.stat().st_size, sha256=digest.hexdigest(), url=f"{args.base_url}/{path.name}"))))
     print(f"{path.name}: {path.stat().st_size / 1e6:.0f} MB")
 

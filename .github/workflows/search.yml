@@ -1,5 +1,6 @@
 name: Build addresses and places
-# Builds one search file. Publishes to the fixed "search" release monthly, by hand, or when a commit message says [search].
+# One search file per state, on the fixed "places" release. Monthly, by hand, or when a commit message says [search].
+# The older "search" release (one file for CA, OR and WA) is kept for version 0.2 of the app and no longer rebuilt.
 on:
   workflow_dispatch:
   schedule:
@@ -13,34 +14,78 @@ concurrency:
   group: search-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  build:
+  lists:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install pytest pyshp shapely numpy && python -m pytest -q tests/test_search_data.py
+      - if: github.event_name != 'push' || contains(github.event.head_commit.message, '[search]')
+        run: |
+          python search_data.py --state nppes
+          gh release view places > /dev/null 2>&1 || gh release create places --latest=false --target "${{ github.sha }}" --title "Addresses and places by state" --notes "Addresses: US Census Bureau (public domain). Places: © OpenStreetMap contributors (ODbL), CMS, HRSA and USDA."
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: github.event_name != 'push' || contains(github.event.head_commit.message, '[search]')
+        uses: actions/upload-artifact@v4
+        with: { name: nppes, path: work-search/nppes.csv.gz, retention-days: 5 }
+  state:
+    needs: lists
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[search]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        state: ["AL alabama", "AK alaska", "AZ arizona", "AR arkansas", "CA california", "CO colorado", "CT connecticut", "DE delaware", "DC district-of-columbia", "FL florida", "GA georgia", "HI hawaii", "ID idaho", "IL illinois", "IN indiana", "IA iowa", "KS kansas", "KY kentucky", "LA louisiana", "ME maine", "MD maryland", "MA massachusetts", "MI michigan", "MN minnesota", "MS mississippi", "MO missouri", "MT montana", "NE nebraska", "NV nevada", "NH new-hampshire", "NJ new-jersey", "NM new-mexico", "NY new-york", "NC north-carolina", "ND north-dakota", "OH ohio", "OK oklahoma", "OR oregon", "PA pennsylvania", "RI rhode-island", "SC south-carolina", "SD south-dakota", "TN tennessee", "TX texas", "UT utah", "VT vermont", "VA virginia", "WA washington", "WV west-virginia", "WI wisconsin", "WY wyoming", "PR puerto-rico", "VI us-virgin-islands"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
       - run: pip install pytest pyshp shapely numpy osmium && sudo apt-get install -y -q osmium-tool > /dev/null
-      - run: python -m pytest -q tests/test_search_data.py
+      - uses: actions/download-artifact@v4
+        with: { name: nppes, path: work-search }
       - name: Pick places out of OpenStreetMap
         run: |
-          mkdir -p work-search
-          for s in washington oregon california; do
-            curl -fsSL --retry 3 -o big.osm.pbf "https://download.geofabrik.de/north-america/us/$s-latest.osm.pbf"
-            osmium tags-filter -o "work-search/$s-places.osm.pbf" big.osm.pbf nwr/amenity=social_facility,hospital,clinic,doctors,pharmacy,fuel,drinking_water,water_point,police,fire_station,townhall,courthouse,post_office \
-              nwr/shop=supermarket,grocery,convenience,greengrocer,farm,general,weapons,gun,guns,firearms nwr/office=government nwr/man_made=water_tap
-            rm big.osm.pbf
-          done
-      - name: Build
-        run: |
-          version=$(date -u +%Y%m%d)-${{ github.run_number }}
-          python search_data.py --version "$version" --base-url "https://github.com/${{ github.repository }}/releases/download/search" | tee -a "$GITHUB_STEP_SUMMARY"
+          read -r id slug <<< "${{ matrix.state }}"
+          echo "STATE=$id" >> "$GITHUB_ENV"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 20 -o big.osm.pbf "https://download.geofabrik.de/north-america/us/$slug-latest.osm.pbf"
+          osmium tags-filter -o "work-search/$id-places.osm.pbf" big.osm.pbf nwr/amenity=social_facility,hospital,clinic,doctors,pharmacy,fuel,drinking_water,water_point,police,fire_station,townhall,courthouse,post_office \
+            nwr/shop=supermarket,grocery,convenience,greengrocer,farm,general,weapons,gun,guns,firearms nwr/office=government nwr/man_made=water_tap
+          rm big.osm.pbf
+      - run: python search_data.py --state "$STATE" --version "$(date -u +%Y%m%d)-${{ github.run_number }}" --base-url "https://github.com/${{ github.repository }}/releases/download/places"
       - run: python -m pytest -q -s tests/test_search_release.py
-      - name: Publish
-        if: github.event_name != 'push' || contains(github.event.head_commit.message, '[search]')
+      - run: gh release upload places out-search/*.sqlite --clobber
         env: { GH_TOKEN: "${{ github.token }}" }
+      - uses: actions/upload-artifact@v4
+        with: { name: "listing-${{ env.STATE }}", path: "out-search/${{ env.STATE }}.json", retention-days: 5 }
+  publish:
+    needs: state
+    if: ${{ !cancelled() && needs.state.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "listing-*", path: listings, merge-multiple: true }
+      - name: List every state, keeping last month's file for any state that failed
         run: |
-          gh release view search > /dev/null 2>&1 || gh release create search --latest=false --target "${{ github.sha }}" --title "Addresses and places" --notes "Addresses: US Census Bureau (public domain). Places: © OpenStreetMap contributors (ODbL), CMS, HRSA and USDA."
-          gh release upload search out-search/search-*.sqlite
-          gh release upload search out-search/search.json --clobber
-          gh release view search --json assets -q '.assets[].name' | grep sqlite | sort -V | head -n -2 | while read -r old; do gh release delete-asset search "$old" -y; done
+          gh release download places -p places.json -O old.json 2>/dev/null || echo '{}' > old.json
+          python3 - <<'E'
+          import json
+          from pathlib import Path
+          states = json.loads(Path("old.json").read_text()).get("states", {})
+          for p in Path("listings").glob("*.json"):
+              states[p.stem] = json.loads(p.read_text())
+          Path("places.json").write_text(json.dumps({"states": states}, sort_keys=True))
+          print(len(states), "states,", sum(s["file"]["bytes"] for s in states.values()) // 1_000_000, "MB")
+          for k, s in sorted(states.items()): print(k, s["version"], s["file"]["bytes"] // 1_000_000, "MB")
+          Path("keep.txt").write_text("\n".join(s["file"]["name"] for s in states.values()))
+          E
+          gh release upload places places.json --clobber
+          gh release view places --json assets -q '.assets[].name' | grep sqlite | grep -vxFf keep.txt | while read -r old; do
+            echo "$old" >> stale.txt; done || true
+          # A phone may be halfway through an older file, so only files from two builds ago go.
+          touch stale.txt; cut -d- -f1 stale.txt | sort -u | while read -r st; do grep "^$st-" stale.txt | sort -V | head -n -1 | while read -r old; do gh release delete-asset places "$old" -y; done; done
