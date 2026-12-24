@@ -342,6 +342,9 @@ def osm_places(work):
     out = []
     for state in STATES.values():
         source = work / f"{state}-places.osm.pbf"  # made by the workflow with osmium tags-filter
+        if not source.exists():
+            print("no OpenStreetMap file for", state)
+            continue
         for o in osmium.FileProcessor(str(source)).with_areas().with_filter(osmium.filter.KeyFilter("amenity", "shop", "office", "man_made")):
             tags = {t.k: t.v for t in o.tags}
             kind = osm_kind(tags)

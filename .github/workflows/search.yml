@@ -37,9 +37,9 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 6
       matrix:
-        state: ["AL alabama", "AK alaska", "AZ arizona", "AR arkansas", "CA california", "CO colorado", "CT connecticut", "DE delaware", "DC district-of-columbia", "FL florida", "GA georgia", "HI hawaii", "ID idaho", "IL illinois", "IN indiana", "IA iowa", "KS kansas", "KY kentucky", "LA louisiana", "ME maine", "MD maryland", "MA massachusetts", "MI michigan", "MN minnesota", "MS mississippi", "MO missouri", "MT montana", "NE nebraska", "NV nevada", "NH new-hampshire", "NJ new-jersey", "NM new-mexico", "NY new-york", "NC north-carolina", "ND north-dakota", "OH ohio", "OK oklahoma", "OR oregon", "PA pennsylvania", "RI rhode-island", "SC south-carolina", "SD south-dakota", "TN tennessee", "TX texas", "UT utah", "VT vermont", "VA virginia", "WA washington", "WV west-virginia", "WI wisconsin", "WY wyoming", "PR puerto-rico", "VI us-virgin-islands"]
+        state: ["AL alabama", "AK alaska", "AZ arizona", "AR arkansas", "CA california", "CO colorado", "CT connecticut", "DE delaware", "DC district-of-columbia", "FL florida", "GA georgia", "HI hawaii", "ID idaho", "IL illinois", "IN indiana", "IA iowa", "KS kansas", "KY kentucky", "LA louisiana", "ME maine", "MD maryland", "MA massachusetts", "MI michigan", "MN minnesota", "MS mississippi", "MO missouri", "MT montana", "NE nebraska", "NV nevada", "NH new-hampshire", "NJ new-jersey", "NM new-mexico", "NY new-york", "NC north-carolina", "ND north-dakota", "OH ohio", "OK oklahoma", "OR oregon", "PA pennsylvania", "RI rhode-island", "SC south-carolina", "SD south-dakota", "TN tennessee", "TX texas", "UT utah", "VT vermont", "VA virginia", "WA washington", "WV west-virginia", "WI wisconsin", "WY wyoming", "PR puerto-rico", "VI none"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -51,7 +51,8 @@ jobs:
         run: |
           read -r id slug <<< "${{ matrix.state }}"
           echo "STATE=$id" >> "$GITHUB_ENV"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 20 -o big.osm.pbf "https://download.geofabrik.de/north-america/us/$slug-latest.osm.pbf"
+          if [ "$slug" = none ]; then exit 0; fi
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 60 -o big.osm.pbf "https://download.geofabrik.de/north-america/us/$slug-latest.osm.pbf"
           osmium tags-filter -o "work-search/$id-places.osm.pbf" big.osm.pbf nwr/amenity=social_facility,hospital,clinic,doctors,pharmacy,fuel,drinking_water,water_point,police,fire_station,townhall,courthouse,post_office \
             nwr/shop=supermarket,grocery,convenience,greengrocer,farm,general,weapons,gun,guns,firearms nwr/office=government nwr/man_made=water_tap
           rm big.osm.pbf
