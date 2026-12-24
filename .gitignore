@@ -3,3 +3,5 @@ __pycache__/
 out/
 *.osm.pbf
 work/
+work-search/
+out-search/
