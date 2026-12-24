@@ -28,7 +28,7 @@ jobs:
       - name: Get the map
         run: |
           mkdir -p work out
-          curl -fsSL --retry 3 -o work/us.geojson https://download.geofabrik.de/north-america/us/us.geojson
+          curl -fsSL --retry 12 --retry-all-errors --retry-delay 60 -o work/us.geojson https://download.geofabrik.de/north-america/us/us.geojson
           # Geofabrik's outline of the US leaves out Puerto Rico and the Virgin Islands.
           python - <<'E'
           import json
