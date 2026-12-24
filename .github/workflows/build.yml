@@ -6,6 +6,7 @@ on:
     - cron: "17 9 3 * *"
   push:
     branches: [stage-1, main]
+    paths-ignore: ["search_data.py", "tests/test_search*", ".github/workflows/search.yml", "docs/**", "*.md"]
 permissions:
   contents: write
 concurrency:
