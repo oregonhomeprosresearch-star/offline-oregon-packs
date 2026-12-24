@@ -91,6 +91,9 @@ def main(work, out, west_towns):
     for fips, st in sorted(by_fips.items()):
         if st in ("CA", "OR", "WA"):
             continue
+        if st == "VI":  # the Census has no places file for the Virgin Islands
+            towns += [["Charlotte Amalie", 18.342, -64.931, 0, st], ["Cruz Bay", 18.331, -64.794, 0, st], ["Christiansted", 17.747, -64.703, 0, st], ["Frederiksted", 17.713, -64.883, 0, st]]
+            continue
         spots = {}
         for r in csv.DictReader(io.StringIO(sd.get(f"https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_gaz_place_{fips}.txt").decode("utf-8")), delimiter="\t"):
             r = {k.strip(): (v or "").strip() for k, v in r.items() if k}
